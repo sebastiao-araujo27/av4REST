@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <title>Promoções Distribuidas</title>
+    <style>
+        body { font-family: Arial; padding: 20px; }
+        .box { border: 1px solid #ccc; padding: 15px; margin-bottom: 20px; border-radius: 5px; }
+        .hot-deal { color: red; font-weight: bold; }
+        .log-box { background: #f4f4f4; height: 150px; overflow-y: scroll; padding: 10px; font-family: monospace;}
+    </style>
+</head>
+<body>
+
+<h1>Sistema de Promoções EDA</h1>
+
+<div class="box">
+    <h3>[Loja] Cadastrar Promoção</h3>
+    Nome: <input id="p_nome"><br><br>
+    Categoria: <input id="p_cat"><br><br>
+    Email: <input id="p_mail"><br><br>
+    <button onclick="cadastrarPromo()">Cadastrar e Assinar</button>
+</div>
+
+<div class="box">
+    <h3>[Consumidor] Ações</h3>
+    <div>
+        <b>Listar Atuais:</b> <button onclick="listarPromos()">Atualizar Lista</button>
+        <ul id="lista_promos"></ul>
+    </div>
+    <hr>
+    <div>
+        <b>Votar:</b> ID da Promo: <input id="v_id" size="30">
+        <button onclick="votar(1)">+1 UP</button>
+        <button onclick="votar(-1)">-1 DOWN</button>
+    </div>
+    <hr>
+    <div>
+        <b>Interesse Categoria:</b> 
+        Meu UserID: <input id="c_uid" value="user1">
+        Categoria: <input id="c_cat">
+        <button onclick="interesse('POST')">Seguir</button>
+        <button onclick="interesse('DELETE')">Cancecelar</button>
+    </div>
+</div>
+
+<div class="box">
+    <h3>Notificações Tempo Real (SSE)</h3>
+    <button onclick="conectarSSE()">Conectar/Atualizar SSE</button>
+    <div id="sse_logs" class="log-box"></div>
+</div>
+
+<script>
+    const API_URL = "http://localhost:5000";
+
+    async function cadastrarPromo() {
+        const dados = {
+            nome: document.getElementById('p_nome').value,
+            categoria: document.getElementById('p_cat').value,
+            loja_email: document.getElementById('p_mail').value
+        };
+        // 1. Loja assina
+        let signRes = await fetch(API_URL + "/sign", {
+            method: "POST", headers: {"Content-Type":"application/json"},
+            body: JSON.stringify(dados)
+        });
+        let assinatura = (await signRes.json()).assinatura;
+        
+        // 2. Loja envia
+        await fetch(API_URL + "/promo", {
+            method: "POST", headers: {"Content-Type":"application/json"},
+            body: JSON.stringify({ dados: dados, assinatura: assinatura })
+        });
+        alert("Promoção enviada à fila!");
+    }
+
+    async function listarPromos() {
+        let res = await fetch(API_URL + "/promo");
+        let promos = await res.json();
+        let ul = document.getElementById('lista_promos');
+        ul.innerHTML = "";
+        promos.forEach(p => {
+            let badge = p.destaque ? "<span class='hot-deal'>[HOT DEAL!!!]</span>" : "";
+            ul.innerHTML += `<li>ID: <b>${p.id}</b> | Nome: ${p.nome} | Cat: ${p.categoria} | Score: ${p.score || 0} ${badge}</li>`;
+        });
+    }
+
+    async function votar(valor) {
+        await fetch(API_URL + "/vote", {
+            method: "POST", headers: {"Content-Type":"application/json"},
+            body: JSON.stringify({ promo_id: document.getElementById('v_id').value, voto: valor })
+        });
+        alert("Voto registrado na fila!");
+    }
+
+    async function interesse(metodo) {
+        let uid = document.getElementById('c_uid').value;
+        let cat = document.getElementById('c_cat').value;
+        await fetch(API_URL + "/interest/" + uid, {
+            method: metodo, headers: {"Content-Type":"application/json"},
+            body: JSON.stringify({ categoria: cat })
+        });
+        alert("Interesse atualizado!");
+        conectarSSE(); // reconecta SSE com os channels corretos (simplificado)
+    }
+
+    let eventSource = null;
+    async function conectarSSE() {
+        if(eventSource) eventSource.close();
+        let uid = document.getElementById('c_uid').value;
+        // Pega as categorias seguidas p/ inscrever nos canais do SSE
+        let res = await fetch(API_URL + "/interest/" + uid, {method: "DELETE", body: JSON.stringify({categoria: "DUMMY"}), headers: {"Content-Type":"application/json"}});
+        let interesses = (await res.json()).interesses || [];
+        
+        let canais = "?channel=hot_deal"; // Todos assinam hot_deal implicitamente (flask-sse syntax)
+        interesses.forEach(c => canais += "&channel=" + c);
+
+        eventSource = new EventSource(API_URL + "/stream" + canais);
+        logSSE("SSE Conectado. Aguardando eventos...");
+
+        eventSource.addEventListener('hot_deal', (e) => {
+            let data = JSON.parse(e.data);
+            logSSE("🔥 HOT DEAL ALERT: Promoção " + data.id + " virou Destaque!");
+        });
+
+        eventSource.addEventListener('nova_promo', (e) => {
+            let data = JSON.parse(e.data);
+            logSSE("✨ NOVA PROMO NA SUA CATEGORIA: " + data.nome + " (Cat: " + data.categoria + ")");
+        });
+    }
+
+    function logSSE(msg) {
+         let div = document.getElementById('sse_logs');
+         div.innerHTML += msg + "<br>";
+         div.scrollTop = div.scrollHeight;
+    }
+</script>
+
+</body>
+</html>

@@ -1,0 +1,60 @@
+# docker-compose.yml
+services:
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: admin
+      RABBITMQ_DEFAULT_PASS: admin
+
+  redis:
+    image: redis:alpine
+    container_name: redis
+    ports:
+      - "6379:6379"
+
+  gateway:
+    image: python:3.11-alpine
+    container_name: ms_gateway
+    working_dir: /app
+    volumes:
+      - .:/app
+    command: sh -c "pip install -r requirements.txt && python ms_gateway.py"
+    ports:
+      - "5000:5000"
+    depends_on:
+      - rabbitmq
+      - redis
+
+  promocao:
+    image: python:3.11-alpine
+    container_name: ms_promocao
+    working_dir: /app
+    volumes:
+      - .:/app
+    command: sh -c "pip install -r requirements.txt && python ms_promocao.py"
+    depends_on:
+      - rabbitmq
+
+  ranking:
+    image: python:3.11-alpine
+    container_name: ms_ranking
+    working_dir: /app
+    volumes:
+      - .:/app
+    command: sh -c "pip install -r requirements.txt && python ms_ranking.py"
+    depends_on:
+      - rabbitmq
+
+  notificacao:
+    image: python:3.11-alpine
+    container_name: ms_notificacao
+    working_dir: /app
+    volumes:
+      - .:/app
+    command: sh -c "pip install -r requirements.txt && python ms_notificacao.py"
+    depends_on:
+      - rabbitmq
